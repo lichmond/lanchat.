@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>lanchat.</title>
+  <script>
+    // Set the theme before the page draws: the saved choice, otherwise the system setting.
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem('lanchat.theme'); } catch (e) {}
+      if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', t);
+    })();
+  </script>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <!-- Light / dark toggle, shown on every screen (theme.js) -->
+  <button id="theme-toggle" class="theme-toggle" type="button" role="switch" aria-checked="false" aria-label="Dark mode">
+    <span class="tt-thumb" aria-hidden="true"></span>
+    <svg class="icon tt-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+    <svg class="icon tt-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+  </button>
+
+  <!-- Sign up / log in -->
+  <div id="setup" class="overlay" hidden>
+    <div class="card">
+      <h1 class="card-logo">
+        <span class="logo">
+          <img class="logo-light" src="/lanchat-black.svg" alt="lanchat.">
+          <img class="logo-dark" src="/lanchat-white.svg" alt="lanchat.">
+        </span>
+      </h1>
+      <div class="tabs" role="tablist">
+        <button id="tab-new" class="tab active" role="tab" type="button">Create account</button>
+        <button id="tab-login" class="tab" role="tab" type="button">Log in</button>
+      </div>
+
+      <form id="signup-form" class="stack" novalidate>
+        <p class="muted">Pick a username, a display name and a password. You'll also get a unique ID that others can use to find you.</p>
+        <div class="stack tight">
+          <input id="signup-username" maxlength="20" placeholder="Username" autocomplete="username"
+                 autocapitalize="none" spellcheck="false" required>
+          <p class="muted small">You log in with this. 3 to 20 characters: letters, numbers, _ or -. It can't be changed later.</p>
+        </div>
+        <input id="signup-name" maxlength="32" placeholder="Display name" autocomplete="off" required>
+        <div id="signup-password-fields" class="stack"></div>
+        <p id="signup-error" class="error" hidden></p>
+        <button type="submit" class="primary">Create account</button>
+      </form>
+
+      <form id="login-form" class="stack" hidden>
+        <p class="muted">Enter your username and your password.</p>
+        <input id="login-username" maxlength="20" placeholder="Username" autocomplete="username"
+               autocapitalize="none" spellcheck="false" required>
+        <div class="pw-wrap">
+          <input id="login-password" type="password" placeholder="Password" autocomplete="current-password" required>
+          <button id="login-show" type="button" class="pw-toggle">Show</button>
+        </div>
+        <div id="login-clue" class="clue-box" hidden>
+          <div class="muted small">Your clue</div>
+          <div id="login-clue-text"></div>
+        </div>
+        <p id="login-error" class="error" hidden></p>
+        <button type="submit" class="primary">Log in</button>
+        <p class="muted small">There is no "forgot password". If the wrong password is entered 10 times in a row,
+          the account is permanently deleted.</p>
+      </form>
+    </div>
+  </div>
+
+  <div id="app" class="app" hidden>
+    <!-- Logo in the top-right corner, beside the light / dark toggle. Clicking it returns to the home screen. -->
+    <button id="home-logo" class="logo corner-logo" type="button" title="Home" aria-label="lanchat. home">
+      <img class="logo-light" src="/lanchat-black.svg" alt="">
+      <img class="logo-dark" src="/lanchat-white.svg" alt="">
+    </button>
+
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <button id="open-profile" class="me" title="Open your profile">
+        <span id="me-avatar"></span>
+        <span class="me-text">
+          <span id="me-name" class="me-name"></span>
+          <span class="muted me-id-line">ID <span id="me-id" class="id-tag"></span></span>
+        </span>
+        <svg class="icon chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+      </button>
+
+      <form id="finder" class="finder">
+        <input id="finder-input" placeholder="User ID, e.g. K7Q-2MX" aria-label="User ID" autocomplete="off" spellcheck="false">
+        <button type="submit" class="primary">Open</button>
+      </form>
+      <p id="finder-error" class="error" hidden></p>
+
+      <ul id="chat-list" class="chat-list"></ul>
+      <p id="empty-list" class="muted empty">No chats yet. Enter someone's ID above to start one.</p>
+
+      <div class="status"><span id="conn-dot" class="dot"></span><span id="conn-text">Connecting…</span></div>
+    </aside>
+
+    <main class="chat">
+      <!-- Empty state: your ID, ready to share -->
+      <div id="placeholder" class="placeholder">
+        <div class="share-card">
+          <div class="label">Your ID</div>
+          <div id="placeholder-id" class="id-tag xl"></div>
+          <p>People on this Wi-Fi open <span id="placeholder-addr" class="mono addr"></span> and enter it to find you</p>
+          <button id="placeholder-copy" class="secondary" type="button">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+            Copy ID
+          </button>
+        </div>
+        <p class="muted small">Select a chat, or enter someone's ID to start one</p>
+      </div>
+
+      <!-- Conversation -->
+      <section id="conversation" class="pane" hidden>
+        <header class="pane-header">
+          <button class="icon-btn back" data-back title="Back" aria-label="Back"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg></button>
+          <span id="peer-avatar"></span>
+          <div>
+            <div id="peer-name" class="peer-name"></div>
+            <div class="muted small peer-meta"><span id="peer-dot" class="dot"></span><span id="peer-status"></span><span id="peer-id" class="id-tag"></span></div>
+          </div>
+        </header>
+
+        <div id="messages" class="messages"></div>
+
+        <div id="deleted-banner" class="deleted-banner muted" hidden>
+          This account has been deleted. You can't send messages to it.
+        </div>
+
+        <form id="composer" class="composer">
+          <textarea id="text" rows="1" maxlength="2000" placeholder="Type a message"></textarea>
+          <button type="submit" class="primary">Send</button>
+        </form>
+      </section>
+
+      <!-- Profile -->
+      <section id="profile" class="pane" hidden>
+        <header class="pane-header">
+          <button class="icon-btn back" data-back title="Back" aria-label="Back"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg></button>
+          <div class="peer-name">Profile</div>
+        </header>
+
+        <div class="profile-body">
+          <div class="profile-top">
+            <span id="profile-avatar"></span>
+            <button id="toggle-pictures" class="link">Change picture</button>
+          </div>
+
+          <div id="picture-grid" class="picture-grid" hidden></div>
+
+          <div class="field">
+            <label for="profile-name">Name</label>
+            <form id="name-form" class="row">
+              <input id="profile-name" maxlength="32" required>
+              <button type="submit" class="secondary">Save</button>
+            </form>
+          </div>
+
+          <div class="field">
+            <label>Unique ID</label>
+            <div class="row">
+              <span class="value"><span id="profile-id" class="id-tag"></span></span>
+              <button id="copy-id" class="secondary" type="button">Copy</button>
+            </div>
+            <p class="muted small">Share this so others can find you. Make a note of it and keep it somewhere safe.</p>
+          </div>
+
+          <div class="field">
+            <label>Username</label>
+            <span id="profile-username" class="value"></span>
+            <p class="muted small">You log in with your username and password. Your username is private and can't be changed.</p>
+          </div>
+
+          <div class="field">
+            <label>IP address</label>
+            <div class="row">
+              <span id="profile-ip" class="value mono">•••••••••••</span>
+              <button id="reveal-ip" class="secondary" type="button">Reveal</button>
+            </div>
+          </div>
+
+          <button id="logout" class="secondary">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>
+            Log out
+          </button>
+
+          <div class="danger-zone">
+            <div>
+              <div class="peer-name">Delete account</div>
+              <p class="muted small">Permanently removes your account and every message you've sent.</p>
+            </div>
+            <button id="delete-account" class="danger-outline" type="button">Delete account</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Log out confirmation -->
+  <div id="logout-dialog" class="overlay dim" hidden>
+    <div class="card">
+      <h2>Before you log out</h2>
+      <p>Copy your unique ID and keep it somewhere safe. It's how other people find you, so make sure you don't lose it.</p>
+      <div class="id-box">
+        <span id="logout-avatar"></span>
+        <div>
+          <div id="logout-name" class="peer-name"></div>
+          <div id="logout-id" class="id-tag lg"></div>
+        </div>
+      </div>
+      <button id="logout-copy" class="primary" type="button">Copy ID</button>
+      <label class="check"><input id="logout-saved" type="checkbox"> I've saved my ID somewhere else</label>
+      <div class="row end">
+        <button id="logout-cancel" class="secondary" type="button">Cancel</button>
+        <button id="logout-confirm" class="danger" type="button" disabled>Log out</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Delete account confirmation -->
+  <div id="delete-dialog" class="overlay dim" hidden>
+    <div class="card">
+      <h2>Delete your account?</h2>
+      <p>This permanently deletes your account from the server, along with every message you've sent.
+        People you chatted with will see your messages as blank and a notice that you deleted your account.</p>
+      <div class="warning">
+        Your unique ID <span id="delete-id" class="id-tag"></span> will be lost. It can't be recovered,
+        and it becomes available, so a new user who creates an account later could be given it.
+        Your username becomes available too.
+      </div>
+      <label class="check"><input id="delete-understand" type="checkbox"> I understand this can't be undone</label>
+      <div class="row end">
+        <button id="delete-cancel" class="secondary" type="button">Cancel</button>
+        <button id="delete-confirm" class="danger" type="button" disabled>Delete account</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Wrong-password warning (after 3, 6 and 9 wrong tries) and account-deleted notice -->
+  <div id="attempt-dialog" class="overlay dim" hidden>
+    <div class="card" role="alertdialog" aria-labelledby="attempt-title">
+      <h2 id="attempt-title"></h2>
+      <p id="attempt-text"></p>
+      <div id="attempt-clue" class="clue-box" hidden>
+        <div class="muted small">Your clue</div>
+        <div id="attempt-clue-text"></div>
+      </div>
+      <button id="attempt-ok" class="primary" type="button">OK</button>
+    </div>
+  </div>
+
+  <!-- Accounts created before usernames existed must choose one -->
+  <div id="setname-dialog" class="overlay dim" hidden>
+    <form id="setname-form" class="card" novalidate>
+      <h2>Choose a username</h2>
+      <p class="muted">You now log in with a username and your password. Choose the username you'll use from
+        now on. It can't be changed later.</p>
+      <div class="stack tight">
+        <input id="setname-input" maxlength="20" placeholder="Username" autocomplete="username"
+               autocapitalize="none" spellcheck="false">
+        <p class="muted small">3 to 20 characters: letters, numbers, _ or -</p>
+      </div>
+      <p id="setname-error" class="error" hidden></p>
+      <button type="submit" class="primary">Save username</button>
+    </form>
+  </div>
+
+  <!-- Accounts created before passwords existed must set one -->
+  <div id="setpw-dialog" class="overlay dim" hidden>
+    <form id="setpw-form" class="card" novalidate>
+      <h2>Set a password</h2>
+      <p class="muted">Your account was created before passwords were added. Set one now. From now on you'll
+        log in with your username and this password.</p>
+      <div id="setpw-fields" class="stack"></div>
+      <p id="setpw-error" class="error" hidden></p>
+      <button type="submit" class="primary">Save password</button>
+    </form>
+  </div>
+
+  <!-- Shared "new password" fields, used by sign-up and set-password -->
+  <template id="password-fields">
+    <div class="pw-wrap">
+      <input class="pf-password" type="password" placeholder="Password" autocomplete="new-password">
+      <button type="button" class="pw-toggle pf-show">Show</button>
+    </div>
+    <ul class="rules pf-rules"></ul>
+    <input class="pf-confirm" type="password" placeholder="Confirm password" autocomplete="new-password">
+    <p class="pf-match" hidden></p>
+
+    <div class="field">
+      <label>Clue <span class="muted">(optional)</span></label>
+      <div class="row">
+        <input class="pf-clue" maxlength="80" placeholder="A hint only you would understand" autocomplete="off">
+        <button type="button" class="info-btn pf-info" title="What is a clue?" aria-label="What is a clue?"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg></button>
+      </div>
+      <p class="info-text pf-info-text" hidden>
+        A clue is a hint to help you remember your password. It isn't required. It's shown on the
+        <strong>Log in</strong> screen, in a pop-up and under the password box, after the wrong password has been
+        entered 3 times for your account. Anyone who tries to log in with your username could see it, so never write
+        your password itself.
+      </p>
+    </div>
+
+    <div class="warning">
+      <strong>Remember your password.</strong> There is no "forgot password" option, and nobody can reset it for
+      you. If the wrong password is entered 10 times in a row, your account and all your messages are
+      <strong>permanently deleted</strong> as a safety measure.
+    </div>
+    <label class="check"><input class="pf-ack" type="checkbox"> I understand and will remember my password</label>
+  </template>
+
+  <div id="toast" class="toast" hidden></div>
+  <script src="/theme.js"></script>
+  <script src="/avatars.js"></script>
+  <script src="/password.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

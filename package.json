@@ -1,0 +1,11 @@
+{
+  "name": "lanchat",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Lightweight real-time text chat for a local network. No dependencies.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "license": "UNLICENSED"
+}
