@@ -2,6 +2,11 @@
 
 A lightweight, text-only, real-time chat for devices on the same local network. The connection is encrypted with HTTPS. It has no dependencies; you only need Node.js, plus OpenSSL to create the certificate, which comes with Git for Windows.
 
+## Requirements
+
+- **Node.js:** download it from nodejs.org if you don't have it. To check, run `node --version`.
+- **OpenSSL:** used to create the HTTPS certificate. It comes with Git for Windows. Without it, lanchat. still runs, but over unencrypted HTTP.
+
 ## Run
 
 ```
