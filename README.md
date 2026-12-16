@@ -58,12 +58,23 @@ Name and picture changes appear immediately for everyone you chat with.
 - **Real time:** messages arrive instantly. Messages sent to someone who is offline are waiting for them when they reconnect.
 - **Chat list:** shows each person's picture, an online dot, the last message and an unread count. The browser tab title shows your total unread messages.
 - **Composer:** **Enter** sends; **Shift+Enter** adds a new line.
+- **Typing indicator:** while someone types to you, "typing…" appears under their name and in the chat list. In a group it says who, for example "Ama is typing…". It disappears a few seconds after they stop.
+- **Read receipts:** each message you send shows one tick when it's sent and two ticks once it's been seen. In a group, two ticks means everyone in the group has seen it. Hover over the ticks to see who has.
+
+### Groups
+- **Create:** click **New group** under the finder and give it a name. You get a group ID such as `G-K7Q-2MX`: a **G** followed by 6 characters, so it never looks like a person's ID.
+- **Join:** type the group ID into the finder and press **Open**. You see the group's name and how many members it has. Click **Join group** to read and send messages, including everything sent before you joined.
+- **In the chat:** each person's name appears above their messages. Notices show when someone creates the group, joins, leaves, renames it or deletes their account.
+- **Group info:** click the **i** in the top-right of the group's chat. It shows the group ID with a **Copy** button and the members, with who's online. Any member can rename the group there. Groups hold up to 50 members.
+- **Leave:** in **Group info**, click **Leave group**. You can rejoin later with the group ID. When the last member leaves, the group and all its messages are permanently deleted.
+- **Who can join:** anyone on the network who has the group ID. Only share it with people you want in the group.
 
 ### When someone deletes their account
 - **Messages removed:** everything they sent is erased from the server. In your chat with them, their messages show as blank bubbles. Messages you sent them stay visible to you.
 - **Notice:** a notice appears in the chat: "*Name* deleted their account. Their messages have been removed." It counts as an unread message. If you're online when it happens, you also get a pop-up.
 - **Chat stays:** the chat remains in your list, greyed out and marked "Deleted their account". You can't send messages to it.
 - **ID freed:** their old ID is no longer shown and no longer finds them. If a new user is later given that ID, it starts as a completely separate, empty chat.
+- **In groups:** they leave every group they were in. Their group messages become blank bubbles under their name, and the group gets the same notice.
 
 ### Interface
 - **Light and dark mode:** a switch in the top-right corner of every screen. It starts on your system setting and follows it when the system changes. Once you flip it, your choice is remembered on that device and used in every tab until you flip it again.
@@ -81,14 +92,19 @@ Name and picture changes appear immediately for everyone you chat with.
 | `public/password.js` | Password rules, live checklist and the shared password fields |
 | `public/theme.js` | The light and dark mode switch |
 | `public/lanchat-black.svg`, `public/lanchat-white.svg` | The logo: black for light mode, white for dark mode |
-| `data.json` | Users and messages, created automatically |
+| `data.json` | Users, groups and messages, encrypted. Created automatically. |
+| `data.key` | The key that encrypts `data.json`, created automatically. Don't share it. |
 | `certs/` | The HTTPS certificate and private key, created automatically. Don't share the key. |
 
 ## Notes
 
-- **Saved data:** chats and users are saved in `data.json` next to the server. Delete that file to reset everything.
+- **Saved data:** chats, groups and users are saved in `data.json` next to the server. Delete that file to reset everything.
+- **Encrypted saved data:** `data.json` is encrypted with AES-256-GCM, so names, messages and everything else in it can't be read from the file on its own, for example if it's copied or backed up somewhere. The key is in `data.key`, which the server creates the first time it starts. A `data.json` from an older version is encrypted automatically the next time the server starts.
+  - **Keep `data.key` safe:** without it, `data.json` can't be opened and every account and message is lost. When you back up `data.json`, back up `data.key` with it, but keep both private.
+  - **What it doesn't protect against:** anyone who can open both files on this computer, such as someone with access to your Windows account, can still read the data. The server also shows messages to the people they were sent to, as before.
+  - **If it won't start:** if `data.key` is missing or doesn't match `data.json`, the server stops with a message instead of starting empty, so your data is never overwritten.
 - **Security:** your ID is public, since you share it so people can find you, but you log in with your username, which other users never see. Anyone who knows or guesses your username can still type 10 wrong passwords and trigger the automatic deletion of your account, so avoid an obvious one. Your clue is also visible to anyone who gets 3 passwords wrong.
-- **Encryption:** all traffic, including passwords and messages, is encrypted with HTTPS (TLS 1.3). Passwords are also hashed when stored. Messages in `data.json` are stored as plain text on the server computer.
+- **Encryption:** all traffic, including passwords and messages, is encrypted with HTTPS (TLS 1.3). Passwords are also hashed when stored, and the whole of `data.json` is encrypted (see above).
 - **Firewall:** if other devices can't connect, allow Node.js through Windows Firewall on private networks.
 - **Campus or public Wi-Fi:** these networks often block devices from reaching each other. A phone hotspot works as an alternative.
 

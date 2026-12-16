@@ -13,6 +13,7 @@ const os = require('os');
 
 const PORT = Number(process.env.PORT) || 3000;
 const DATA_FILE = path.join(__dirname, 'data.json');
+const KEY_FILE = path.join(__dirname, 'data.key');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const CERT_DIR = path.join(__dirname, 'certs');
 const MAX_TEXT = 2000;
@@ -21,16 +22,76 @@ const AVATAR_COUNT = 30; // must match public/avatars.js
 const MAX_SESSIONS = 20; // per user; oldest are dropped
 const MAX_CLUE = 80;
 const MAX_WRONG_PASSWORDS = 10; // the account is deleted on this many wrong passwords in a row
+const MAX_GROUP_MEMBERS = 50;
 const ID_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I/L
 
 // ---------- storage ----------
 // deleted: tombstone id -> { name, avatar, formerId, deletedAt }
 // When an account is deleted its chats move to a tombstone id (never 6 chars,
 // so it can't collide with a real ID) and the real ID becomes free again.
-let db = { users: {}, messages: [], reads: {}, deleted: {} };
+// groups: group id -> { name, members: [user ids], createdBy, created }
+// Group IDs are "G" plus 6 characters, so they never look like a 6-character user ID.
+let db = { users: {}, messages: [], reads: {}, deleted: {}, groups: {} };
+
+// data.json is encrypted with AES-256-GCM, so accounts and messages can't be read
+// from the file on its own. The key is in data.key, created on first start.
+// Without data.key, data.json can't be opened: back them up together.
+function fatal(message) {
+  console.error(`\n${message}\n`);
+  process.exit(1);
+}
+
+function loadKey(dataIsEncrypted) {
+  if (fs.existsSync(KEY_FILE)) {
+    const key = Buffer.from(fs.readFileSync(KEY_FILE, 'utf8').trim(), 'hex');
+    if (key.length !== 32) fatal('data.key is damaged, so data.json cannot be opened. Restore data.key from a backup.');
+    return key;
+  }
+  if (dataIsEncrypted) {
+    fatal('data.json is encrypted, but data.key is missing, so it cannot be opened.\n' +
+          'Put data.key back next to server.js, or delete data.json to start again with no accounts.');
+  }
+  const key = crypto.randomBytes(32);
+  fs.writeFileSync(KEY_FILE, key.toString('hex') + '\n', { flag: 'wx', mode: 0o600 });
+  console.log('Created data.key, the key that encrypts data.json. Keep it with data.json and never share it.');
+  return key;
+}
+
+let stored = null;
 try {
-  db = { ...db, ...JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) };
-} catch { /* first run */ }
+  stored = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+} catch (e) {
+  // Only a missing file means "first run". Anything else must not be overwritten.
+  if (e.code !== 'ENOENT') fatal(`data.json could not be read (${e.message}). Fix or remove it, then start again.`);
+}
+const storedEncrypted = stored?.lanchat === 'encrypted';
+const KEY = loadKey(storedEncrypted);
+
+function encryptDb() {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', KEY, iv);
+  const data = Buffer.concat([cipher.update(JSON.stringify(db), 'utf8'), cipher.final()]);
+  return JSON.stringify({
+    lanchat: 'encrypted', v: 1, alg: 'aes-256-gcm',
+    iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'), data: data.toString('base64'),
+  });
+}
+
+function decryptDb(box) {
+  const decipher = crypto.createDecipheriv('aes-256-gcm', KEY, Buffer.from(box.iv, 'base64'));
+  decipher.setAuthTag(Buffer.from(box.tag, 'base64'));
+  const text = Buffer.concat([decipher.update(Buffer.from(box.data, 'base64')), decipher.final()]).toString('utf8');
+  return JSON.parse(text);
+}
+
+if (stored) {
+  if (storedEncrypted) {
+    try { stored = decryptDb(stored); } catch {
+      fatal('data.json could not be decrypted with data.key. The key does not match this data file.');
+    }
+  }
+  db = { ...db, ...stored };
+}
 
 // Upgrade users saved by older versions (one secret, no avatar).
 for (const user of Object.values(db.users)) {
@@ -50,9 +111,15 @@ function save() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     const tmp = DATA_FILE + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(db));
+    fs.writeFileSync(tmp, encryptDb());
     fs.renameSync(tmp, DATA_FILE);
   }, 250);
+}
+
+// Data saved by older versions is plain text: encrypt it straight away.
+if (stored && !storedEncrypted) {
+  console.log('Encrypting data.json…');
+  save();
 }
 
 // ---------- helpers ----------
@@ -66,7 +133,17 @@ function newId() {
   return id;
 }
 
+function newGroupId() {
+  let id;
+  do {
+    id = 'G' + Array.from(crypto.randomBytes(6), (b) => ID_ALPHABET[b % ID_ALPHABET.length]).join('');
+  } while (db.groups[id]);
+  return id;
+}
+
 const normId = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const isGroupId = (id) => /^G[A-Z0-9]{6}$/.test(id);
+const inGroup = (gid, id) => !!db.groups[gid]?.members.includes(id);
 const cleanName = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, MAX_NAME);
 const validAvatar = (n) => Number.isInteger(n) && n >= 0 && n < AVATAR_COUNT;
 const cleanClue = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, MAX_CLUE);
@@ -170,8 +247,53 @@ function publicUser(id) {
   return { id, name: u?.name || 'Unknown', avatar: u?.avatar ?? 0, online: isOnline(id) };
 }
 
+// A group as one viewer sees it.
+function publicGroup(gid, viewer) {
+  const g = db.groups[gid];
+  return { id: gid, group: true, name: g.name, memberCount: g.members.length, member: g.members.includes(viewer) };
+}
+
+// Sends a saved message live to everyone in its chat.
+function deliver(msg) {
+  if (isGroupId(msg.to)) {
+    const g = db.groups[msg.to];
+    if (!g) return;
+    const sender = publicUser(msg.from);
+    for (const member of g.members) push(member, 'message', { ...msg, peer: publicGroup(msg.to, member), sender });
+  } else {
+    // Each side receives the *other* person's profile alongside the message.
+    push(msg.to, 'message', { ...msg, peer: publicUser(msg.from) });
+    push(msg.from, 'message', { ...msg, peer: publicUser(msg.to) });
+  }
+}
+
+// Notices in a group's conversation: created, joined, left, renamed.
+function groupNotice(gid, from, system, extra = {}) {
+  const msg = { id: crypto.randomUUID(), from, to: gid, text: '', system, ts: Date.now(), ...extra };
+  db.messages.push(msg);
+  save();
+  deliver(msg);
+  return msg;
+}
+
+// A group whose last member leaves is deleted, with all its messages.
+function removeGroup(gid) {
+  delete db.groups[gid];
+  db.messages = db.messages.filter((m) => m.to !== gid);
+  for (const reads of Object.values(db.reads)) delete reads[gid];
+}
+
+// Which chat a message belongs to, from one user's point of view (null if not theirs).
+function chatKey(m, me) {
+  if (isGroupId(m.to)) return inGroup(m.to, me) ? m.to : null;
+  if (m.from === me) return m.to;
+  if (m.to === me) return m.from;
+  return null;
+}
+
 // Permanently remove an account. Its messages are blanked, its chats move to a
 // tombstone id, and every chat partner gets a "deleted their account" notice.
+// It also leaves every group it was in, with the same notice in each.
 function deleteAccount(id) {
   const user = db.users[id];
   const tomb = `DEL${id}${Date.now().toString(36).toUpperCase()}`;
@@ -183,7 +305,7 @@ function deleteAccount(id) {
       m.from = tomb;
       m.text = '';
       m.deleted = true;
-      peers.add(m.to);
+      if (!isGroupId(m.to)) peers.add(m.to);
     } else if (m.to === id) {
       m.to = tomb;
       peers.add(m.from);
@@ -199,12 +321,24 @@ function deleteAccount(id) {
     const reads = db.reads[peer];
     if (reads && reads[id] !== undefined) { reads[tomb] = reads[id]; delete reads[id]; }
   }
+
+  const groupNotices = [];
+  for (const [gid, g] of Object.entries(db.groups)) {
+    if (!g.members.includes(id)) continue;
+    g.members = g.members.filter((m) => m !== id);
+    if (!g.members.length) { removeGroup(gid); continue; }
+    const notice = { id: crypto.randomUUID(), from: tomb, to: gid, text: '', system: 'account-deleted', ts: Date.now() };
+    db.messages.push(notice);
+    groupNotices.push(notice);
+  }
+
   delete db.reads[id];
   delete db.users[id];
   save();
 
   // Tell everyone online, so open chats with this user switch over immediately.
   broadcast('account-deleted', { formerId: id, peer: publicUser(tomb) }, id);
+  for (const notice of groupNotices) deliver(notice);
 
   // End the deleted user's own live streams on every device.
   const set = clients.get(id);
@@ -258,10 +392,15 @@ function broadcast(event, payload, exceptId) {
   for (const id of clients.keys()) if (id !== exceptId) push(id, event, payload);
 }
 
-function unreadCount(me, peer) {
-  const since = db.reads[me]?.[peer] || 0;
+// Group notices (joined, left…) don't count as unread; a direct "deleted their account" notice does.
+function unreadCount(me, key) {
+  const since = db.reads[me]?.[key] || 0;
   let n = 0;
-  for (const m of db.messages) if (m.from === peer && m.to === me && m.ts > since) n++;
+  if (isGroupId(key)) {
+    for (const m of db.messages) if (m.to === key && m.from !== me && !m.system && m.ts > since) n++;
+  } else {
+    for (const m of db.messages) if (m.from === key && m.to === me && m.ts > since) n++;
+  }
   return n;
 }
 
@@ -433,46 +572,152 @@ async function api(req, res, url) {
     case 'GET /api/chats': {
       const last = new Map();
       for (const m of db.messages) {
-        if (m.from !== me && m.to !== me) continue;
-        last.set(m.from === me ? m.to : m.from, m);
+        const key = chatKey(m, me);
+        if (key) last.set(key, m);
       }
-      const chats = [...last.entries()].map(([peer, m]) => ({
-        ...publicUser(peer),
-        last: m,
-        unread: unreadCount(me, peer),
-      })).sort((a, b) => b.last.ts - a.last.ts);
+      const chats = [...last.entries()].map(([key, m]) => (isGroupId(key)
+        ? { ...publicGroup(key, me), last: m, lastSender: publicUser(m.from), unread: unreadCount(me, key) }
+        : { ...publicUser(key), last: m, unread: unreadCount(me, key) }
+      )).sort((a, b) => b.last.ts - a.last.ts);
       return send(res, 200, chats);
     }
 
+    // Messages in one chat, when each other member last read it (for read receipts),
+    // and the people who appear in it.
     case 'GET /api/history': {
       const peer = normId(url.searchParams.get('peer'));
-      const msgs = db.messages.filter(
-        (m) => (m.from === me && m.to === peer) || (m.from === peer && m.to === me));
-      return send(res, 200, msgs);
+      let messages, reads;
+      if (isGroupId(peer)) {
+        if (!inGroup(peer, me)) return send(res, 403, { error: "You're not in this group." });
+        messages = db.messages.filter((m) => m.to === peer);
+        reads = {};
+        for (const member of db.groups[peer].members) if (member !== me) reads[member] = db.reads[member]?.[peer] || 0;
+      } else {
+        messages = db.messages.filter((m) => (m.from === me && m.to === peer) || (m.from === peer && m.to === me));
+        reads = { [peer]: db.reads[peer]?.[me] || 0 };
+      }
+      const ids = new Set([peer, ...messages.map((m) => m.from)]);
+      if (isGroupId(peer)) db.groups[peer].members.forEach((m) => ids.add(m));
+      ids.delete(me);
+      const people = [...ids].filter((id) => !isGroupId(id)).map(publicUser);
+      return send(res, 200, { messages, reads, people });
     }
 
     case 'POST /api/send': {
       const body = await readBody(req);
       const to = normId(body.to);
       const text = String(body.text || '').trim().slice(0, MAX_TEXT);
-      if (!db.users[to]) return send(res, 404, { error: 'No user with that ID' });
-      if (to === me) return send(res, 400, { error: 'You cannot message yourself' });
+      if (isGroupId(to)) {
+        if (!inGroup(to, me)) return send(res, 403, { error: "You're not in this group." });
+      } else {
+        if (!db.users[to]) return send(res, 404, { error: 'No user with that ID' });
+        if (to === me) return send(res, 400, { error: 'You cannot message yourself' });
+      }
       if (!text) return send(res, 400, { error: 'Empty message' });
       const msg = { id: crypto.randomUUID(), from: me, to, text, ts: Date.now() };
       db.messages.push(msg);
       save();
-      // Each side receives the *other* person's profile alongside the message.
-      push(to, 'message', { ...msg, peer: publicUser(me) });
-      push(me, 'message', { ...msg, peer: publicUser(to) });
+      deliver(msg);
       return send(res, 200, msg);
     }
 
+    // Marks a chat read, and tells the other side (read receipts).
     case 'POST /api/read': {
       const body = await readBody(req);
       const peer = normId(body.peer);
-      (db.reads[me] ||= {})[peer] = Date.now();
+      const ts = Date.now();
+      (db.reads[me] ||= {})[peer] = ts;
       save();
+      if (isGroupId(peer)) {
+        if (inGroup(peer, me)) {
+          for (const member of db.groups[peer].members) {
+            if (member !== me) push(member, 'read', { chat: peer, by: me, ts });
+          }
+        }
+      } else if (db.users[peer]) {
+        push(peer, 'read', { chat: me, by: me, ts });
+      }
       return send(res, 200, { ok: true });
+    }
+
+    // "Typing…": sent by the browser every few seconds while someone types. Not saved.
+    case 'POST /api/typing': {
+      const body = await readBody(req);
+      const to = normId(body.to);
+      if (isGroupId(to)) {
+        if (inGroup(to, me)) {
+          for (const member of db.groups[to].members) {
+            if (member !== me) push(member, 'typing', { chat: to, from: me, name: db.users[me].name });
+          }
+        }
+      } else if (db.users[to] && to !== me) {
+        push(to, 'typing', { chat: me, from: me });
+      }
+      return send(res, 200, { ok: true });
+    }
+
+    // ----- groups -----
+    case 'POST /api/groups': {
+      const body = await readBody(req);
+      const name = cleanName(body.name);
+      if (!name) return send(res, 400, { error: 'Please give the group a name.' });
+      const gid = newGroupId();
+      db.groups[gid] = { name, members: [me], createdBy: me, created: Date.now() };
+      (db.reads[me] ||= {})[gid] = Date.now();
+      groupNotice(gid, me, 'created');
+      return send(res, 200, publicGroup(gid, me));
+    }
+
+    // Anyone with the ID can see a group's name and size. Members also get the member list.
+    case 'GET /api/group': {
+      const gid = normId(url.searchParams.get('gid'));
+      if (!db.groups[gid]) return send(res, 404, { error: 'No group with that ID' });
+      const info = publicGroup(gid, me);
+      if (info.member) info.members = db.groups[gid].members.map(publicUser);
+      return send(res, 200, info);
+    }
+
+    case 'POST /api/groups/join': {
+      const body = await readBody(req);
+      const gid = normId(body.gid);
+      const g = db.groups[gid];
+      if (!g) return send(res, 404, { error: 'No group with that ID' });
+      if (!g.members.includes(me)) {
+        if (g.members.length >= MAX_GROUP_MEMBERS) {
+          return send(res, 400, { error: `This group is full (${MAX_GROUP_MEMBERS} members).` });
+        }
+        g.members.push(me);
+        (db.reads[me] ||= {})[gid] = Date.now();
+        groupNotice(gid, me, 'joined');
+      }
+      return send(res, 200, publicGroup(gid, me));
+    }
+
+    case 'POST /api/groups/leave': {
+      const body = await readBody(req);
+      const gid = normId(body.gid);
+      const g = db.groups[gid];
+      if (!g || !g.members.includes(me)) return send(res, 400, { error: "You're not in this group." });
+      g.members = g.members.filter((m) => m !== me);
+      if (db.reads[me]) delete db.reads[me][gid];
+      if (g.members.length) groupNotice(gid, me, 'left');
+      else { removeGroup(gid); save(); }
+      push(me, 'group-removed', { id: gid }); // my other tabs and devices
+      return send(res, 200, { ok: true, deleted: !g.members.length });
+    }
+
+    case 'POST /api/groups/rename': {
+      const body = await readBody(req);
+      const gid = normId(body.gid);
+      const g = db.groups[gid];
+      if (!g || !g.members.includes(me)) return send(res, 403, { error: "You're not in this group." });
+      const name = cleanName(body.name);
+      if (!name) return send(res, 400, { error: 'Group name cannot be empty.' });
+      if (name !== g.name) {
+        g.name = name;
+        groupNotice(gid, me, 'renamed', { name });
+      }
+      return send(res, 200, publicGroup(gid, me));
     }
 
     case 'GET /api/events': {

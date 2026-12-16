@@ -331,7 +331,7 @@ button:focus-visible, .chat-item:focus-visible { outline: 2px solid var(--accent
   white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .msg .t {
-  display: block; font-size: 11px; line-height: 16px; opacity: 0.7; margin-top: 2px; text-align: right;
+  font-size: 11px; line-height: 16px; opacity: 0.7; margin-top: 2px; text-align: right;
   font-variant-numeric: tabular-nums;
 }
 .msg.in { align-self: flex-start; background: var(--bubble-in); border-bottom-left-radius: 4px; }
@@ -395,6 +395,45 @@ button:focus-visible, .chat-item:focus-visible { outline: 2px solid var(--accent
 }
 .chat-item.gone .avatar, #peer-avatar.gone .avatar { filter: grayscale(1); opacity: 0.6; }
 .chat-item.gone .name { color: var(--text-2); }
+
+/* ---------- groups ---------- */
+.new-group { display: inline-flex; align-items: center; gap: 6px; align-self: start; margin: 8px 8px 0; }
+.avatar.group-avatar { background: var(--raised); color: var(--text-2); box-shadow: inset 0 0 0 1px var(--border-strong); }
+.avatar.group-avatar svg { width: 50%; height: 50%; }
+.header-action { margin-left: auto; margin-right: -8px; }
+.pane-header > div { min-width: 0; }
+.pane-header .peer-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#peer-status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.join-banner { display: flex; align-items: center; justify-content: center; gap: 16px; flex-wrap: wrap; }
+
+/* sender's name above their messages in a group */
+.sender {
+  align-self: flex-start; font-size: 12px; line-height: 16px; font-weight: 500;
+  color: var(--text-2); margin: 8px 0 0 12px;
+}
+.day + .sender, .notice + .sender { margin-top: 0; }
+
+.member-list {
+  list-style: none; margin: 0; padding: 4px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-card);
+  display: grid; gap: 2px;
+}
+.member {
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; column-gap: 12px;
+  padding: 8px; border-radius: var(--radius);
+}
+.member .name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.member .you { color: var(--muted); font-weight: 400; }
+.member .state { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--muted); }
+
+/* ---------- typing and read receipts ---------- */
+.typing { color: var(--accent); }
+.chat-item .preview.typing { color: var(--accent); }
+:root[data-theme="dark"] .typing, :root[data-theme="dark"] .chat-item .preview.typing { color: #6f9bf0; }
+.msg .t { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.tick { display: inline-flex; opacity: 0.7; }
+.tick svg { width: 15px; height: 15px; }
+.tick.seen { opacity: 1; }
 
 .toast {
   position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 20;
@@ -465,4 +504,6 @@ button:focus-visible, .chat-item:focus-visible { outline: 2px solid var(--accent
   .messages { padding: 16px; }
   .composer { padding: 12px 16px; }
   .msg { max-width: 85%; }
+  /* a group's ID is too wide for a phone's header; it's in Group info instead */
+  #conversation.is-group #peer-id { display: none; }
 }

@@ -89,10 +89,14 @@
       </button>
 
       <form id="finder" class="finder">
-        <input id="finder-input" placeholder="User ID, e.g. K7Q-2MX" aria-label="User ID" autocomplete="off" spellcheck="false">
+        <input id="finder-input" placeholder="User or group ID" aria-label="User or group ID" autocomplete="off" spellcheck="false">
         <button type="submit" class="primary">Open</button>
       </form>
       <p id="finder-error" class="error" hidden></p>
+      <button id="new-group" class="link new-group" type="button">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+        New group
+      </button>
 
       <ul id="chat-list" class="chat-list"></ul>
       <p id="empty-list" class="muted empty">No chats yet. Enter someone's ID above to start one.</p>
@@ -124,12 +128,18 @@
             <div id="peer-name" class="peer-name"></div>
             <div class="muted small peer-meta"><span id="peer-dot" class="dot"></span><span id="peer-status"></span><span id="peer-id" class="id-tag"></span></div>
           </div>
+          <button id="group-info-btn" class="icon-btn header-action" type="button" title="Group info" aria-label="Group info" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg></button>
         </header>
 
         <div id="messages" class="messages"></div>
 
         <div id="deleted-banner" class="deleted-banner muted" hidden>
           This account has been deleted. You can't send messages to it.
+        </div>
+
+        <div id="join-banner" class="deleted-banner join-banner" hidden>
+          <span class="muted">You're not in this group yet. Join to read and send messages.</span>
+          <button id="join-group" class="primary" type="button">Join group</button>
         </div>
 
         <form id="composer" class="composer">
@@ -198,6 +208,49 @@
           </div>
         </div>
       </section>
+
+      <!-- Group info -->
+      <section id="group-pane" class="pane" hidden>
+        <header class="pane-header">
+          <button id="group-back" class="icon-btn group-back" type="button" title="Back to the chat" aria-label="Back to the chat"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg></button>
+          <div class="peer-name">Group info</div>
+        </header>
+
+        <div class="profile-body">
+          <div class="profile-top"><span id="group-avatar"></span></div>
+
+          <div class="field">
+            <label for="group-name">Group name</label>
+            <form id="group-name-form" class="row">
+              <input id="group-name" maxlength="32" required>
+              <button type="submit" class="secondary">Save</button>
+            </form>
+            <p class="muted small">Any member can rename the group.</p>
+          </div>
+
+          <div class="field">
+            <label>Group ID</label>
+            <div class="row">
+              <span class="value"><span id="group-id" class="id-tag"></span></span>
+              <button id="group-copy" class="secondary" type="button">Copy</button>
+            </div>
+            <p class="muted small">Share it with people on this Wi-Fi. Anyone who has it can join.</p>
+          </div>
+
+          <div class="field">
+            <label id="group-members-label">Members</label>
+            <ul id="group-members" class="member-list"></ul>
+          </div>
+
+          <div class="danger-zone">
+            <div>
+              <div class="peer-name">Leave group</div>
+              <p class="muted small">You can rejoin later with the group ID.</p>
+            </div>
+            <button id="group-leave" class="danger-outline" type="button">Leave group</button>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -237,6 +290,32 @@
       <div class="row end">
         <button id="delete-cancel" class="secondary" type="button">Cancel</button>
         <button id="delete-confirm" class="danger" type="button" disabled>Delete account</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- New group -->
+  <div id="newgroup-dialog" class="overlay dim" hidden>
+    <form id="newgroup-form" class="card" novalidate>
+      <h2>New group</h2>
+      <p class="muted">Give the group a name. You'll get a group ID to share, and anyone who has it can join.</p>
+      <input id="newgroup-name" maxlength="32" placeholder="Group name" autocomplete="off">
+      <p id="newgroup-error" class="error" hidden></p>
+      <div class="row end">
+        <button id="newgroup-cancel" class="secondary" type="button">Cancel</button>
+        <button type="submit" class="primary">Create group</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Leave group confirmation -->
+  <div id="leave-dialog" class="overlay dim" hidden>
+    <div class="card">
+      <h2>Leave <span id="leave-name"></span>?</h2>
+      <p id="leave-text"></p>
+      <div class="row end">
+        <button id="leave-cancel" class="secondary" type="button">Cancel</button>
+        <button id="leave-confirm" class="danger" type="button">Leave group</button>
       </div>
     </div>
   </div>
